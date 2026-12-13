@@ -10,6 +10,12 @@ batching, compression, backoff, and graceful shutdown.
 fast-telemetry-export = "0.10"
 ```
 
+### Native TCP (experimental)
+
+The opt-in [FTB1 exporter](native-tcp.md) encodes cumulative metrics and
+completed spans directly into reusable buffers. Its Tokio sender requires a
+compatible receiver on a trusted or protected link.
+
 ### DogStatsD
 
 ```rust
