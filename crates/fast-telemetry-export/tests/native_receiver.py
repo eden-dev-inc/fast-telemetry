@@ -98,7 +98,16 @@ def read_frame(stream):
 
 
 def check(stream):
+    raw = stream.read()
+    stream = io.BytesIO(raw)
     service, scope, ns, points = read_frame(stream)
+    # The decoder must not publish any incomplete prefix of a valid batch.
+    for cut in range(1, stream.tell()):
+        try:
+            read_frame(io.BytesIO(raw[:cut]))
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted truncated frame at {cut}")
     assert (service, scope, ns) == ("demo", "test", 77)
     assert [p[0] for p in points] == list(range(1, 7))
     assert all(p[2:5] == ("requests", "", "ns") for p in points)
@@ -114,7 +123,21 @@ def check(stream):
     assert s[1][0].hex() == "0123456789abcdef" * 2
     assert s[2:8] == ("fetch", 1, 20, 2**64-1, 2, "retry")
     assert s[8] == [("route", "/λ"), ("attempts", 2), ("ratio", 0.25), ("cached", False)]
-    assert s[9] == [("sent", 25, [])] and read_frame(stream) is None
+    assert s[9] == [("sent", 25, [])]
+    service, scope, ns, cases = read_frame(stream)
+    assert (service, scope, ns, len(cases)) == ("", "", 0, 9)
+    lengths = [0, 1, 3, 4, 126, 127, 128, 65535, 65536]
+    for i, (n, item) in enumerate(zip(lengths, cases)):
+        assert item[1][1] == item[1][2] == bytes.fromhex("0123456789abcdef")
+        assert item[2:5] == ("x" * n, i % 5, 20)
+        assert item[5] == [19, 20, 20 + 2**32 - 2, 20 + 2**32 - 1][i % 4]
+        assert item[6:8] == (1 - i % 2, None)
+        assert item[8][:2] == [("aaaa", -(2**63)), ("abba", True)]
+        assert item[8][2][0] == "abba" and struct.pack("<d", item[8][2][1]) == struct.pack("<d", -0.0)
+        assert item[8][3:] == [("aaaa", "λ" * n),
+                               ("uuid", bytes.fromhex("218a342604fe4518b214b28b746dc68c"))]
+        assert item[9] == [("sent", 0, [("inner", i)])]
+    assert read_frame(stream) is None
     for magic, length, body in [(b"FTB2", 22, b"xx"), (b"FTB1", 2**32-1, b""),
                                 (b"FTB1", 22, b"x"), (b"FTB1", 22, b"\xc0\0"),
                                 (b"FTB1", 23, bytes(3))]:

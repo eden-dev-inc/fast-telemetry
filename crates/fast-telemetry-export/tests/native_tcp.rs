@@ -163,6 +163,48 @@ fn independent_receiver() {
             .as_bytes(),
     )
     .unwrap();
+    // Identical length and endpoints force dictionary collisions. Also exercise
+    // literal length boundaries, every span kind and absolute time escapes.
+    let mut wide = Encoder::new(MAX_FRAME).unwrap();
+    let mut cases = Vec::new();
+    for (i, len) in [0, 1, 3, 4, 126, 127, 128, 65535, 65536]
+        .into_iter()
+        .enumerate()
+    {
+        let mut s = span();
+        s.name = "x".repeat(len).into();
+        s.parent_span_id = s.span_id;
+        s.kind = [
+            SpanKind::Internal,
+            SpanKind::Server,
+            SpanKind::Client,
+            SpanKind::Producer,
+            SpanKind::Consumer,
+        ][i % 5];
+        s.status = if i % 2 == 0 {
+            SpanStatus::Ok
+        } else {
+            SpanStatus::Unset
+        };
+        s.end_time_ns = [19, 20, 20 + u32::MAX as u64 - 1, 20 + u32::MAX as u64][i % 4];
+        s.attributes = vec![
+            SpanAttribute::new("aaaa", i64::MIN),
+            SpanAttribute::new("abba", true),
+            SpanAttribute::new("abba", -0.0),
+            SpanAttribute::new("aaaa", "λ".repeat(len)),
+            SpanAttribute::new(
+                "uuid",
+                fast_telemetry::SpanValue::Uuid(
+                    "218a3426-04fe-4518-b214-b28b746dc68c".parse().unwrap(),
+                ),
+            ),
+        ];
+        s.events[0].time_ns = 0;
+        s.events[0].attributes = vec![SpanAttribute::new("inner", i as i64)];
+        cases.push(s);
+    }
+    pipe.write_all(wide.spans("", "", &cases).unwrap().as_bytes())
+        .unwrap();
     drop(pipe);
     assert!(child.wait().unwrap().success());
 }
@@ -238,4 +280,26 @@ async fn reconnect_after_write_timeout() {
 #[tokio::test]
 async fn reconnect_after_cancelled_write() {
     recover_stalled_stream(true).await;
+}
+
+#[test]
+fn oversized_batch_exposes_no_prefix_and_reuses_encoder() {
+    let s = span();
+    let single = Encoder::new(4096)
+        .unwrap()
+        .spans("demo", "test", [&s])
+        .unwrap()
+        .as_bytes()
+        .to_vec();
+    let mut enc = Encoder::new(single.len() + 12).unwrap();
+    assert!(enc.spans("demo", "test", [&s, &s]).is_err());
+    assert_eq!(enc.spans("demo", "test", [&s]).unwrap().as_bytes(), single);
+    let mut many = span();
+    many.attributes = (0..=u16::MAX)
+        .map(|_| SpanAttribute::new("k", true))
+        .collect();
+    let mut large = Encoder::new(MAX_FRAME).unwrap();
+    assert!(large.spans("demo", "test", [&many]).is_err());
+    many.attributes.pop();
+    assert!(large.spans("demo", "test", [&many]).is_ok());
 }
