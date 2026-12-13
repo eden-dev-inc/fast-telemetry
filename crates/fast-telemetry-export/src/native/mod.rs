@@ -27,8 +27,17 @@ fn limit() -> io::Error {
 }
 
 /// A complete, immutable batch. Borrows its encoder until the last use.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Frame<'a>(&'a [u8]);
+
+// Debugging a failed send must not log labels, span attributes or identifiers.
+impl std::fmt::Debug for Frame<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Frame")
+            .field("bytes", &self.0.len())
+            .finish()
+    }
+}
 
 impl<'a> Frame<'a> {
     /// All bytes ready to send, including length and version.

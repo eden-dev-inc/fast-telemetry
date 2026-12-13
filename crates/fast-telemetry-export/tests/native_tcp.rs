@@ -166,3 +166,76 @@ fn independent_receiver() {
     drop(pipe);
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn debug_only_reports_size() {
+    let mut encoder = Encoder::new(4096).unwrap();
+    let frame = encoder.spans("example", "worker", [&span()]).unwrap();
+    assert_eq!(
+        format!("{frame:?}"),
+        format!("Frame {{ bytes: {} }}", frame.as_bytes().len())
+    );
+}
+
+#[cfg(target_os = "linux")]
+async fn recover_stalled_stream(cancel: bool) {
+    use tokio::net::TcpSocket;
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(4096).unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let listener = socket.listen(4).unwrap();
+    let short = Duration::from_millis(250);
+    let long = Duration::from_secs(5);
+    let mut sender = Sender::new(
+        listener.local_addr().unwrap(),
+        if cancel { long } else { short },
+    )
+    .unwrap();
+    let mut enc = Encoder::new(MAX_FRAME).unwrap();
+    let small = enc.spans("", "", []).unwrap();
+    sender.send(small).await.unwrap();
+    let (stalled, _) = listener.accept().await.unwrap();
+
+    // Leave the peer open without reading. Allow for different TCP buffer sizes.
+    let mut large = span();
+    large.name = "x".repeat(MAX_FRAME / 2).into();
+    let frame = enc.spans("", "", [&large]).unwrap();
+    let mut interrupted = false;
+    for _ in 0..32 {
+        match timeout(if cancel { short } else { long }, sender.send(frame)).await {
+            Ok(Ok(())) => continue,
+            Err(_) if cancel => {}
+            Ok(Err(e)) if !cancel && e.kind() == std::io::ErrorKind::TimedOut => {}
+            other => panic!("unexpected send outcome {other:?}"),
+        }
+        interrupted = true;
+        break;
+    }
+    assert!(interrupted, "reader did not exert backpressure");
+
+    // The next send must reconnect, even if the old peer has not closed.
+    let clean = enc.metrics("fresh", "test", 77, &Metrics).unwrap();
+    timeout(long, async {
+        sender.send(clean).await.unwrap();
+        drop(sender);
+        let (mut fresh, _) = listener.accept().await.unwrap();
+        let mut received = Vec::new();
+        fresh.read_to_end(&mut received).await.unwrap();
+        assert_eq!(received, clean.as_bytes());
+    })
+    .await
+    .unwrap();
+    drop(stalled);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn reconnect_after_write_timeout() {
+    recover_stalled_stream(false).await;
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn reconnect_after_cancelled_write() {
+    recover_stalled_stream(true).await;
+}
