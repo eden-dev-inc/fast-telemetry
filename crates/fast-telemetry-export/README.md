@@ -5,6 +5,7 @@ runtime crate.
 
 This crate provides:
 
+- Experimental batched metrics and spans over persistent TCP ([FTB1 wire format](https://github.com/eden-dev-inc/fast-telemetry/blob/main/docs/native-tcp.md))
 - DogStatsD export over UDP
 - OTLP metrics export over HTTP/protobuf
 - OTLP span export over HTTP/protobuf
@@ -16,6 +17,7 @@ This crate provides:
 
 | Feature      | Default | Description                                                                          |
 | ------------ | ------- | ------------------------------------------------------------------------------------ |
+| `native-tcp` |         | Experimental Fast Telemetry binary frames over TCP on a trusted link                 |
 | `dogstatsd`  | ✓       | DogStatsD UDP exporter                                                               |
 | `otlp`       | ✓       | OTLP HTTP/protobuf metrics + span exporters                                          |
 | `otlp-logs`  |         | OTLP Logs protobuf types and acknowledged `OtlpHttpClient::export_logs`              |

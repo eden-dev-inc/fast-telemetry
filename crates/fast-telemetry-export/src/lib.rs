@@ -28,6 +28,7 @@
 //!
 //! # Features
 //!
+//! - `native-tcp` — experimental framed binary metric and span export over TCP
 //! - `dogstatsd` (default) — DogStatsD UDP exporter
 //! - `otlp` (default) — OTLP HTTP/protobuf metrics and span exporters
 //! - `otlp-logs` — OTLP Logs protobuf support on the reusable acknowledged
@@ -38,6 +39,9 @@
 //! - `compio` — compio-native exporter loops for compio applications
 
 mod logging;
+
+#[cfg(feature = "native-tcp")]
+pub mod native;
 
 #[cfg(feature = "clickhouse")]
 pub mod clickhouse;

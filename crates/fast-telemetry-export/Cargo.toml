@@ -19,6 +19,7 @@ all-features = true
 [features]
 default = ["dogstatsd", "otlp"]
 tokio-runtime = ["dep:tokio", "dep:tokio-util"]
+native-tcp = ["tokio-runtime", "tokio/io-util"]
 dogstatsd = ["dep:memchr", "tokio-runtime"]
 otlp = ["dep:flate2", "dep:httpdate", "dep:prost", "dep:reqwest", "fast-telemetry/otlp", "tokio-runtime"]
 otlp-logs = ["otlp", "fast-telemetry/otlp-logs"]
@@ -63,3 +64,8 @@ required-features = ["clickhouse", "otlp"]
 [[test]]
 name = "otlp_http"
 required-features = ["otlp-logs"]
+
+[[bench]]
+name = "native_tcp"
+harness = false
+required-features = ["native-tcp", "otlp", "dogstatsd", "clickhouse"]
